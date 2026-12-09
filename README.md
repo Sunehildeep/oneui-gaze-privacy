@@ -4,7 +4,8 @@
 
 <p align="center">
   <strong>3D gaze peep protection for Samsung's Hardware Privacy Display</strong><br />
-  <sub>One UI 9.5 / Android 17 &middot; Galaxy S26 Ultra (<code>SM-S948U1</code>) &middot; Kotlin &middot; MediaPipe 3D &middot; KernelSU / Magisk</sub>
+  <sub>One UI 9.5 / Android 17 &middot; Galaxy S26 Ultra (<code>SM-S948U1</code>) &middot; Kotlin &middot; MediaPipe 3D &middot; KernelSU / Magisk</sub><br /><br />
+  <a href="https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest"><strong>Download APK (v1.0.0)</strong></a>
 </p>
 
 ---
@@ -71,7 +72,16 @@ Detection runs completely offline in two stages so normal solo use doesn't keep 
 | **Live Alert only** | No | Shows the Now Bar / status pill and vibrates without toggling Hardware Privacy Display |
 
 - **Device:** Samsung device with Hardware Privacy Display on One UI 9.5 (Android 17, `arm64-v8a`).
+- **Root features:** **Skip camera chip animation** (`quickstar_indicator_hide_privacy_chip`) and the one-tap QuickStar ongoing-chip restore also require root, in addition to Hardware Privacy Display control.
 - **Permissions:** Camera, Notifications, and Usage Access (only needed when using `Selected sensitive apps` trigger mode).
+
+## Download
+
+Grab the prebuilt `GazePrivacy-v1.0.0.apk` directly from the [Releases](https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest) page and install it on the device or over ADB:
+
+```bash
+adb install -r GazePrivacy-v1.0.0.apk
+```
 
 ## Building
 
@@ -94,3 +104,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - **Testing the Live Alert pill:** One UI hides an app's own promoted Live Notification pill while that app is open in the foreground, so tapping **Test Peep Alert (5s)** moves the app to the background for 5 seconds so you can preview the status-bar pill.
 - **QuickStar ongoing chip banner:** If you previously hid ongoing status-bar chips in Good Lock / QuickStar (`quickstar_indicator_hide_ongoing_chip = 0`), the app displays a banner with a one-tap toggle to restore them.
 - **Quick Settings tile:** Includes a **Gaze Privacy** Quick Settings tile for starting and stopping monitoring without opening the app.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

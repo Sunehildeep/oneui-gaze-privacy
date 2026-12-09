@@ -65,6 +65,7 @@ enum class AiSensitivity(
     val label: String,
     val description: String,
     val minFaceWidth: Float,
+    val maxDistanceCm: Float,
     val peepThreshold: Float
 ) {
     STRICT(
@@ -72,27 +73,31 @@ enum class AiSensitivity(
         "Strict AI — Direct screen gaze",
         "Requires close proximity, eyes open, and direct gaze at screen",
         0.105f,
-        0.60f
+        125f,
+        0.62f
     ),
     BALANCED(
         "balanced",
         "Balanced AI — Recommended",
         "Ignores distant passersby and people looking away",
         0.075f,
-        0.45f
+        175f,
+        0.46f
     ),
     SENSITIVE(
         "sensitive",
         "Sensitive AI — Wide angle",
         "Triggers easily on nearby faces angled toward screen",
         0.055f,
-        0.30f
+        240f,
+        0.32f
     ),
     FAST_ISP(
         "fast_isp",
         "Hardware ISP only (No AI)",
         "Triggers on any 2+ faces without eye-gaze filtering",
         0.0f,
+        999f,
         0.0f
     );
 

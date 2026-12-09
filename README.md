@@ -2,7 +2,7 @@
 
 Automatic peep detection for Samsung's hardware Privacy Display on One UI 9.5.
 
-Samsung's Privacy Display can be toggled manually or per-app, but it doesn't watch for someone actually looking over your shoulder. This app runs front-camera gaze detection in the background, turns hardware Privacy Display on when another person looks at your screen, and turns it back off once they look away or leave.
+Stock Samsung Privacy Display can be toggled manually or per-app, but it has no built-in shoulder-surfing detection. This app adds front-camera gaze detection on top of it: it runs in the background, turns hardware Privacy Display on when another person looks at your screen, and turns it back off once they look away or leave.
 
 Built and tested on a Galaxy S26 Ultra (`SM-S948U1`, One UI 9.5 / Android 17, KernelSU).
 
@@ -13,7 +13,7 @@ Built and tested on a Galaxy S26 Ultra (`SM-S948U1`, One UI 9.5 / Android 17, Ke
 - Skips toggling Privacy Display if you already have it turned on manually or through Samsung's own rules, so it won't interfere with your setting or turn it off afterward.
 - Shows a One UI Live Notification / Now Bar alert (`Someone is peeking`) with quick `Keep On` and `Dismiss` actions.
 - Suppresses Samsung's expanding green camera chip animation while monitoring is active (keeping just the green dot) so it doesn't hide the status bar and break the Live Notification pill. Restores the original QuickStar value when stopped.
-- Includes a live camera test screen with face boxes, iris markers, and a simulated second person toggle to test detection without needing someone next to you.
+- Includes a live camera test screen with face boxes, iris markers, 3D distance (`cm`) / gaze ray overlay, and a simulated second person toggle to test detection without needing someone next to you.
 - Pauses automatically when the screen turns off, on the lock screen, or whenever you open the Camera app.
 
 ## How detection works
@@ -21,7 +21,7 @@ Built and tested on a Galaxy S26 Ultra (`SM-S948U1`, One UI 9.5 / Android 17, Ke
 Detection runs completely offline in two stages to keep battery usage low:
 
 1. **Hardware face gate (Camera2 ISP):** While only 0 or 1 face is in frame, the app relies on the ISP's hardware face metadata (`STATISTICS_FACES`) and skips running ML inference.
-2. **On-device gaze check (MediaPipe Face Landmarker):** Once 2+ faces appear, frames are passed to the bundled `face_landmarker.task` model. The closest centered face is treated as the owner, and each additional face is scored on distance, eye openness, head yaw/pitch, and iris direction relative to the screen. People looking away, closing their eyes, or too far in the background are ignored.
+2. **On-device 3D gaze check (MediaPipe Face Landmarker):** Once 2+ faces appear, frames are passed to the bundled `face_landmarker.task` model. The closest centered face (by 3D distance) is treated as the owner, and each additional face is evaluated using MediaPipe's 4x4 3D facial transformation matrix (distance in cm and head yaw/pitch/roll) combined with eye-look blendshapes and iris landmarks to cast a 3D gaze ray onto the phone screen plane. People looking away, closing their eyes, or too far in the background are ignored.
 
 You can switch between `Strict`, `Balanced`, `Sensitive`, and `Hardware ISP only`, and choose `Continuous`, `Balanced` (2.5s), or `Battery Saver` (5s) scan intervals.
 

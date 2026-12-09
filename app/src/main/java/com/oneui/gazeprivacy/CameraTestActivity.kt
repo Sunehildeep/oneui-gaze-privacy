@@ -615,9 +615,10 @@ class CameraTestActivity : Activity(), TextureView.SurfaceTextureListener {
 
         if (!loggedAiSample && res.faces.isNotEmpty()) {
             val owner = res.faces.firstOrNull { it.isOwner } ?: res.faces.first()
+            val hitText = owner.screenHitCm?.let { "${it.x.toInt()},${it.y.toInt()}" } ?: "none"
             Log.i(
                 TAG,
-                "AI inference ms=${res.inferenceMs} faces=${res.faces.size} ownerYaw=${owner.yawDeg.toInt()} ownerEyesOpen=${"%.2f".format(owner.eyesOpen)}"
+                "AI 3D ms=${res.inferenceMs} faces=${res.faces.size} has3d=${owner.has3dPose} distCm=${owner.distanceCm.toInt()} yaw=${owner.yawDeg.toInt()} pitch=${owner.pitchDeg.toInt()} roll=${owner.rollDeg.toInt()} eyeYaw=${owner.eyeYawDeg.toInt()} eyePitch=${owner.eyePitchDeg.toInt()} gazeErr=${owner.gazeErrorDeg.toInt()} eyesOpen=${"%.2f".format(owner.eyesOpen)} hit=$hitText"
             )
             loggedAiSample = true
         }
@@ -850,6 +851,12 @@ class CameraTestActivity : Activity(), TextureView.SurfaceTextureListener {
             style = Paint.Style.FILL
             color = 0xFF38BDF8.toInt()
         }
+        private val gazeRayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            strokeCap = Paint.Cap.ROUND
+            color = 0xFF38BDF8.toInt()
+        }
         private val labelBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = 0xCC111827.toInt()
@@ -885,37 +892,43 @@ class CameraTestActivity : Activity(), TextureView.SurfaceTextureListener {
 
             for (face in aiFaces) {
                 val rect = mapNormRect(face.boundsNorm, vw, vh)
+                val distTag = if (face.has3dPose) " • ${face.distanceCm.toInt()}cm" else ""
                 val (stroke, badgeColor, label) = when (face.verdict) {
                     OnlookerVerdict.OWNER -> Triple(
                         ownerStroke,
                         0xFF16A34A.toInt(),
-                        "You • Yaw ${face.yawDeg.toInt()}°"
+                        "You$distTag • Yaw ${face.yawDeg.toInt()}°"
                     )
                     OnlookerVerdict.PEEPING -> Triple(
                         peeperStroke,
                         0xFFDC2626.toInt(),
-                        "PEEPING ${(face.peepScore * 100).toInt()}%"
+                        "PEEPING ${(face.peepScore * 100).toInt()}%$distTag"
                     )
                     OnlookerVerdict.LOOKING_AWAY -> Triple(
                         ignoredStroke,
                         0xFFD97706.toInt(),
-                        "Looking away (${(face.peepScore * 100).toInt()}%) • Ignored"
+                        "Away (${face.gazeErrorDeg.toInt()}°)$distTag"
                     )
                     OnlookerVerdict.EYES_CLOSED -> Triple(
                         ignoredStroke,
                         0xFFD97706.toInt(),
-                        "Eyes closed • Ignored"
+                        "Eyes closed$distTag • Ignored"
                     )
                     OnlookerVerdict.TOO_FAR -> Triple(
                         ignoredStroke,
                         0xFFD97706.toInt(),
-                        "Too far • Ignored"
+                        if (face.has3dPose) {
+                            "Too far (${face.distanceCm.toInt()}cm) • Ignored"
+                        } else {
+                            "Too far • Ignored"
+                        }
                     )
                 }
 
                 canvas.drawRoundRect(rect, 28f, 28f, stroke)
                 drawIris(canvas, face.leftIrisNorm, vw, vh)
                 drawIris(canvas, face.rightIrisNorm, vw, vh)
+                drawGazeRay(canvas, face, rect, vw, vh)
                 drawTag(canvas, label, rect.left, (rect.top - 10f).coerceAtLeast(46f), badgeColor)
             }
 
@@ -963,6 +976,31 @@ class CameraTestActivity : Activity(), TextureView.SurfaceTextureListener {
             val x = cx + (iris.x * vw - cx) * scaleX
             val y = cy + (iris.y * vh - cy) * scaleY
             canvas.drawCircle(x, y, 7f, irisPaint)
+        }
+
+        private fun drawGazeRay(canvas: Canvas, face: AiFaceResult, rect: RectF, vw: Float, vh: Float) {
+            val l = face.leftIrisNorm
+            val r = face.rightIrisNorm
+            val startX: Float
+            val startY: Float
+            if (l != null && r != null) {
+                val cx = vw / 2f
+                val cy = vh / 2f
+                startX = cx + (((l.x + r.x) * 0.5f) * vw - cx) * scaleX
+                startY = cy + (((l.y + r.y) * 0.5f) * vh - cy) * scaleY
+            } else {
+                startX = rect.centerX()
+                startY = rect.top + rect.height() * 0.38f
+            }
+            val endX = startX + face.gazeVecX * 140f
+            val endY = startY - face.gazeVecY * 140f
+            gazeRayPaint.color = when (face.verdict) {
+                OnlookerVerdict.PEEPING -> 0xFFEF4444.toInt()
+                OnlookerVerdict.OWNER -> 0xFF38BDF8.toInt()
+                else -> 0xFFF59E0B.toInt()
+            }
+            canvas.drawLine(startX, startY, endX, endY, gazeRayPaint)
+            canvas.drawCircle(endX, endY, 8f, gazeRayPaint)
         }
 
         private fun drawTag(canvas: Canvas, text: String, x: Float, baselineY: Float, badgeColor: Int) {

@@ -5,7 +5,7 @@
 <p align="center">
   <strong>3D gaze peep protection for Samsung's Hardware Privacy Display</strong><br />
   <sub>One UI 9.5 / Android 17 &middot; Galaxy S26 Ultra (<code>SM-S948U1</code>) &middot; Kotlin &middot; MediaPipe 3D &middot; KernelSU / Magisk</sub><br /><br />
-  <a href="https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest"><strong>Download APK (v1.0.0)</strong></a>
+  <a href="https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest"><strong>Download APK (v1.0.1)</strong></a>
 </p>
 
 ---
@@ -77,10 +77,10 @@ Detection runs completely offline in two stages so normal solo use doesn't keep 
 
 ## Download
 
-Grab the prebuilt `GazePrivacy-v1.0.0.apk` directly from the [Releases](https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest) page and install it on the device or over ADB:
+Grab the prebuilt `GazePrivacy-v1.0.1.apk` directly from the [Releases](https://github.com/Sunehildeep/oneui-gaze-privacy/releases/latest) page and install it on the device or over ADB:
 
 ```bash
-adb install -r GazePrivacy-v1.0.0.apk
+adb install -r GazePrivacy-v1.0.1.apk
 ```
 
 ## Building

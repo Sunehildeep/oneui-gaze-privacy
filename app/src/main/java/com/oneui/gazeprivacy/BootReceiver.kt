@@ -3,6 +3,7 @@ package com.oneui.gazeprivacy
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -16,7 +17,9 @@ class BootReceiver : BroadcastReceiver() {
             if (prefs.privacyChipOverridden) {
                 SamsungPrivacyController.restorePrivacyChipIfOwned(prefs)
             }
-            if (prefs.enabled && prefs.startOnBoot) {
+            // Android 14+ blocks FGS type camera from BOOT_COMPLETED (throws ForegroundServiceStartNotAllowedException).
+            val skipBootStart = action == Intent.ACTION_BOOT_COMPLETED && Build.VERSION.SDK_INT >= 34
+            if (!skipBootStart && prefs.enabled && prefs.startOnBoot) {
                 try {
                     GazeMonitorService.start(context)
                 } catch (_: Throwable) {

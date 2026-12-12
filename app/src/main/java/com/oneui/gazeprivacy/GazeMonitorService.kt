@@ -118,6 +118,7 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    mainHandler.removeCallbacks(pollRunnable)
                     mainHandler.removeCallbacks(triggerPeepRunnable)
                     mainHandler.removeCallbacks(clearPeepRunnable)
                     triggerPending = false
@@ -129,7 +130,8 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
                     LiveServiceState.notifyChanged(this@GazeMonitorService)
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
-                    evaluateSensingPolicy()
+                    mainHandler.removeCallbacks(pollRunnable)
+                    mainHandler.post(pollRunnable)
                 }
             }
         }
@@ -137,7 +139,9 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
 
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            evaluateSensingPolicy()
+            if (powerManager.isInteractive) {
+                evaluateSensingPolicy()
+            }
         }
     }
 
@@ -185,8 +189,8 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
                 notif,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             )
-        } catch (se: SecurityException) {
-            Log.w("GazeMonitorService", "Background camera FGS restricted by OS", se)
+        } catch (ex: Exception) {
+            Log.w("GazeMonitorService", "Camera FGS blocked by OS (${ex.javaClass.simpleName})", ex)
             LiveServiceState.serviceRunning = false
             LiveServiceState.statusText = "Open app or Quick Settings tile to resume"
             LiveServiceState.notifyChanged(this)
@@ -215,7 +219,11 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
         }
 
         mainHandler.removeCallbacks(pollRunnable)
-        mainHandler.postDelayed(pollRunnable, if (needPrivacyChipDelay) 180L else 0L)
+        if (powerManager.isInteractive) {
+            mainHandler.postDelayed(pollRunnable, if (needPrivacyChipDelay) 180L else 0L)
+        } else {
+            pauseCameraWithReason("Paused (screen off)")
+        }
         return START_STICKY
     }
 
@@ -385,10 +393,7 @@ class GazeMonitorService : Service(), GazeCameraMonitor.Listener {
     }
 
     private fun pauseCameraWithReason(reason: String) {
-        if (LiveServiceState.cameraState != GazeCameraMonitor.CameraState.IDLE) {
-            Log.i("GazeMonitorService", "Pausing camera: $reason")
-            cameraMonitor.stopMonitoring()
-        }
+        cameraMonitor.stopMonitoring()
         if (LiveServiceState.statusText != reason) {
             LiveServiceState.statusText = reason
             updateForegroundNotificationIfChanged(reason)

@@ -108,13 +108,13 @@ enum class AiSensitivity(
 }
 
 enum class ScanProfile(val id: String, val label: String, val intervalMs: Long) {
-    CONTINUOUS("continuous", "Instant (Continuous)", 0L),
-    BALANCED("balanced", "Balanced (Check every 2.5s)", 2500L),
-    BATTERY_SAVER("battery_saver", "Battery Saver (Check every 5s)", 5000L);
+    BALANCED("balanced", "Balanced — Smart burst every 3s (~1.5%/hr)", 3000L),
+    BATTERY_SAVER("battery_saver", "Battery Saver — Check every 6s (<1%/hr)", 6000L),
+    CONTINUOUS("continuous", "Instant — Always-on camera (~10%/hr)", 0L);
 
     companion object {
         fun fromId(id: String?): ScanProfile =
-            entries.firstOrNull { it.id == id } ?: CONTINUOUS
+            entries.firstOrNull { it.id == id } ?: BALANCED
     }
 }
 
@@ -171,7 +171,7 @@ class Prefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_AI_SENSITIVITY, value.id).apply()
 
     var scanProfile: ScanProfile
-        get() = ScanProfile.fromId(prefs.getString(KEY_SCAN_PROFILE, ScanProfile.CONTINUOUS.id))
+        get() = ScanProfile.fromId(prefs.getString(KEY_SCAN_PROFILE, ScanProfile.BALANCED.id))
         set(value) = prefs.edit().putString(KEY_SCAN_PROFILE, value.id).apply()
 
     var skipCameraChipAnim: Boolean

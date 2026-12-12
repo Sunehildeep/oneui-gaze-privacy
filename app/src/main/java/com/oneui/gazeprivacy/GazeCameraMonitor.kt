@@ -22,6 +22,7 @@ import android.util.Range
 import android.util.Size
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class GazeCameraMonitor(
     context: Context,
@@ -59,8 +60,8 @@ class GazeCameraMonitor(
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
 
-    private var wantMonitoring = false
-    private var sessionGeneration = 0
+    @Volatile private var wantMonitoring = false
+    private val sessionGeneration = AtomicInteger(0)
 
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
@@ -71,6 +72,7 @@ class GazeCameraMonitor(
 
     @Volatile private var lastIspFaces = 0
     @Volatile private var lastAiAnalyzeMs = 0L
+    private var burstFramesSeen = 0
 
     private var lastOutTotal = -1
     private var lastOutPeepers = -1
@@ -78,21 +80,20 @@ class GazeCameraMonitor(
     private var lastOutConf = -1
 
     private val retryRunnable = Runnable {
+        val gen = sessionGeneration.get()
         if (wantMonitoring) {
-            openCameraInternal()
+            openCameraInternal(gen)
         }
     }
 
     private val burstDoneRunnable: Runnable = object : Runnable {
         override fun run() {
+            val gen = sessionGeneration.get()
             if (!wantMonitoring) return
             val profile = prefs.scanProfile
             if (profile == ScanProfile.CONTINUOUS) return
             if (lastIspFaces < 2 && lastOutPeepers <= 0) {
-                closeCameraInternal()
-                notifyState(CameraState.STANDBY, "Battery standby (${profile.label})")
-                workerHandler?.removeCallbacks(retryRunnable)
-                workerHandler?.postDelayed(retryRunnable, profile.intervalMs)
+                enterStandby(gen)
             } else {
                 workerHandler?.postDelayed(this, BURST_WINDOW_MS)
             }
@@ -100,21 +101,29 @@ class GazeCameraMonitor(
     }
 
     fun startMonitoring() {
+        if (wantMonitoring) return
         ensureWorker()
+        wantMonitoring = true
+        val gen = sessionGeneration.incrementAndGet()
         workerHandler?.post {
-            if (wantMonitoring && cameraDevice != null) {
+            if (!wantMonitoring || gen != sessionGeneration.get()) {
                 return@post
             }
-            wantMonitoring = true
-            sessionGeneration++
-            openCameraInternal()
+            if (cameraDevice != null) {
+                return@post
+            }
+            openCameraInternal(gen)
         }
     }
 
     fun stopMonitoring() {
+        val wasMonitoring = wantMonitoring
+        wantMonitoring = false
+        sessionGeneration.incrementAndGet()
+        if (!wasMonitoring && cameraDevice == null) {
+            return
+        }
         workerHandler?.post {
-            wantMonitoring = false
-            sessionGeneration++
             workerHandler?.removeCallbacks(retryRunnable)
             workerHandler?.removeCallbacks(burstDoneRunnable)
             closeCameraInternal()
@@ -126,6 +135,7 @@ class GazeCameraMonitor(
 
     fun refreshPolicy() {
         workerHandler?.post {
+            val gen = sessionGeneration.get()
             if (!wantMonitoring) return@post
             workerHandler?.removeCallbacks(burstDoneRunnable)
             val profile = prefs.scanProfile
@@ -133,15 +143,15 @@ class GazeCameraMonitor(
                 workerHandler?.postDelayed(burstDoneRunnable, BURST_WINDOW_MS)
             } else if (profile == ScanProfile.CONTINUOUS && cameraDevice == null) {
                 workerHandler?.removeCallbacks(retryRunnable)
-                openCameraInternal()
+                openCameraInternal(gen)
             }
         }
     }
 
     fun destroy() {
+        wantMonitoring = false
+        sessionGeneration.incrementAndGet()
         workerHandler?.post {
-            wantMonitoring = false
-            sessionGeneration++
             workerHandler?.removeCallbacks(retryRunnable)
             workerHandler?.removeCallbacks(burstDoneRunnable)
             closeCameraInternal()
@@ -173,8 +183,9 @@ class GazeCameraMonitor(
         }
     }
 
-    private fun openCameraInternal() {
+    private fun openCameraInternal(gen: Int) {
         val handler = workerHandler ?: return
+        if (!wantMonitoring || gen != sessionGeneration.get()) return
         handler.removeCallbacks(retryRunnable)
         handler.removeCallbacks(burstDoneRunnable)
         closeCameraInternal()
@@ -191,7 +202,6 @@ class GazeCameraMonitor(
         }
 
         ensureAiAnalyzer()
-        val gen = sessionGeneration
         resetOutputs()
         notifyState(CameraState.OPENING, "Opening front sensor")
 
@@ -200,7 +210,7 @@ class GazeCameraMonitor(
                 cameraId,
                 object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
-                        if (!wantMonitoring || gen != sessionGeneration) {
+                        if (!wantMonitoring || gen != sessionGeneration.get()) {
                             camera.close()
                             return
                         }
@@ -211,7 +221,7 @@ class GazeCameraMonitor(
                     override fun onDisconnected(camera: CameraDevice) {
                         camera.close()
                         if (cameraDevice === camera) cameraDevice = null
-                        if (wantMonitoring && gen == sessionGeneration) {
+                        if (wantMonitoring && gen == sessionGeneration.get()) {
                             resetOutputs()
                             notifyGaze(0, 0, 0, 0)
                             notifyState(CameraState.EVICTED_RETRYING, "Yielded camera to another app")
@@ -222,7 +232,7 @@ class GazeCameraMonitor(
                     override fun onError(camera: CameraDevice, error: Int) {
                         camera.close()
                         if (cameraDevice === camera) cameraDevice = null
-                        if (wantMonitoring && gen == sessionGeneration) {
+                        if (wantMonitoring && gen == sessionGeneration.get()) {
                             resetOutputs()
                             notifyGaze(0, 0, 0, 0)
                             val msg = if (error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE) {
@@ -304,7 +314,7 @@ class GazeCameraMonitor(
                     val now = SystemClock.elapsedRealtime()
                     val shouldAnalyzeAi =
                         wantMonitoring &&
-                            gen == sessionGeneration &&
+                            gen == sessionGeneration.get() &&
                             sensitivity != AiSensitivity.FAST_ISP &&
                             ispCount >= 2 &&
                             now - lastAiAnalyzeMs >= AI_INTERVAL_MS &&
@@ -339,7 +349,7 @@ class GazeCameraMonitor(
                                 return@execute
                             }
                             val res = analyzer.analyzeImage(image, selectedSensorOrientation, sensitivity)
-                            if (res != null && wantMonitoring && gen == sessionGeneration) {
+                            if (res != null && wantMonitoring && gen == sessionGeneration.get()) {
                                 val conf = (res.maxPeepScore * 100f).toInt().coerceIn(0, 100)
                                 val facesTotal = maxOf(res.faces.size, lastIspFaces)
                                 notifyGazeIfChanged(facesTotal, res.activePeepers, res.ignoredFaces, conf)
@@ -363,11 +373,12 @@ class GazeCameraMonitor(
                 listOf(surface),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
-                        if (!wantMonitoring || gen != sessionGeneration) {
+                        if (!wantMonitoring || gen != sessionGeneration.get()) {
                             session.close()
                             return
                         }
                         captureSession = session
+                        burstFramesSeen = 0
                         try {
                             val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                                 addTarget(surface)
@@ -385,7 +396,7 @@ class GazeCameraMonitor(
                                         request: CaptureRequest,
                                         result: TotalCaptureResult
                                     ) {
-                                        if (!wantMonitoring || gen != sessionGeneration) return
+                                        if (!wantMonitoring || gen != sessionGeneration.get()) return
                                         val faces = result.get(CaptureResult.STATISTICS_FACES)
                                         val ispCount = faces?.size ?: 0
                                         if (ispCount != lastIspFaces) {
@@ -401,6 +412,14 @@ class GazeCameraMonitor(
                                                 notifyGazeIfChanged(ispCount, 0, 0, 0)
                                             }
                                         }
+                                        burstFramesSeen++
+                                        if (prefs.scanProfile != ScanProfile.CONTINUOUS &&
+                                            burstFramesSeen >= 3 &&
+                                            ispCount < 2 &&
+                                            lastOutPeepers <= 0
+                                        ) {
+                                            enterStandby(gen)
+                                        }
                                     }
                                 },
                                 handler
@@ -413,7 +432,7 @@ class GazeCameraMonitor(
                             }
                         } catch (t: Throwable) {
                             Log.e(TAG, "Repeating request failed", t)
-                            if (wantMonitoring && gen == sessionGeneration) {
+                            if (wantMonitoring && gen == sessionGeneration.get()) {
                                 notifyState(CameraState.EVICTED_RETRYING, "Capture error; retrying")
                                 scheduleRetry()
                             }
@@ -422,7 +441,7 @@ class GazeCameraMonitor(
 
                     override fun onConfigureFailed(session: CameraCaptureSession) {
                         session.close()
-                        if (wantMonitoring && gen == sessionGeneration) {
+                        if (wantMonitoring && gen == sessionGeneration.get()) {
                             notifyState(CameraState.EVICTED_RETRYING, "Session configure failed; retrying")
                             scheduleRetry()
                         }
@@ -432,11 +451,22 @@ class GazeCameraMonitor(
             )
         } catch (t: Throwable) {
             Log.e(TAG, "Failed creating capture session", t)
-            if (wantMonitoring && gen == sessionGeneration) {
+            if (wantMonitoring && gen == sessionGeneration.get()) {
                 notifyState(CameraState.EVICTED_RETRYING, "Session setup failed; retrying")
                 scheduleRetry()
             }
         }
+    }
+
+    private fun enterStandby(gen: Int) {
+        if (!wantMonitoring || gen != sessionGeneration.get() || cameraDevice == null) return
+        val profile = prefs.scanProfile
+        if (profile == ScanProfile.CONTINUOUS) return
+        workerHandler?.removeCallbacks(burstDoneRunnable)
+        closeCameraInternal()
+        notifyState(CameraState.STANDBY, "Battery standby (${profile.label})")
+        workerHandler?.removeCallbacks(retryRunnable)
+        workerHandler?.postDelayed(retryRunnable, profile.intervalMs)
     }
 
     private fun chooseSmallestSuitableSize(sizes: Array<Size>?): Size {
@@ -521,7 +551,7 @@ class GazeCameraMonitor(
     companion object {
         private const val TAG = "GazeCameraMonitor"
         private const val RETRY_DELAY_MS = 3500L
-        private const val BURST_WINDOW_MS = 850L
+        private const val BURST_WINDOW_MS = 650L
         private const val AI_INTERVAL_MS = 180L
     }
 }
